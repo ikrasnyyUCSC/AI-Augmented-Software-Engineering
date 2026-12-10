@@ -1,12 +1,14 @@
 # Week 3 Writeup — Inside a Coding Agent
 
 **Name:** Ilya Krasnyy
-**Gemini CLI version (`gemini --version`):** 0.73.0 at the time of writing. I installed the pinned `@google/gemini-cli@0.64.0`. The global package was later replaced by 0.73.0, which is most likely Gemini CLI's own auto-updater on first launch: npm stamps the install 8 minutes before the session. The trace does not record the CLI version (`service.version` is the Node version, v24.9.0). I checked the captured prompt and tool schemas against the `v0.64.0` tag:
-- the `replace` and `run_shell_command` schemas the model received match `gemini-3.ts` and `dynamic-declaration-helpers.ts` at v0.64.0 word for word;
-- every system-prompt section I quote below exists in `packages/core/src/prompts/snippets.ts` at v0.64.0;
-- the two bundled skills (`skill-creator`, `antigravity-support`) are the same.
+**Gemini CLI version (`gemini --version`):** **0.73.0**. This is the version that ran the session, not the pinned 0.64.0. I installed `@google/gemini-cli@0.64.0`, but the CLI's auto-updater replaced it with 0.73.0: npm stamps the install 8 minutes before the session, and the trace itself does not record the CLI version (`service.version` is the Node version, v24.9.0). So this writeup analyzes 0.73.0, and **all source links point at the `v0.73.0` tag**.
 
-Source links below point at v0.64.0.
+How much this matters: I diffed both tags. Every file that defines what the model sees is byte-identical in v0.64.0 and v0.73.0:
+- the system prompt (`prompts/snippets.ts`);
+- the tool declarations (`base-declarations.ts`, `gemini-3.ts`, `default-legacy.ts`, `dynamic-declaration-helpers.ts`);
+- the context injection (`environmentContext.ts`, `memoryDiscovery.ts`).
+
+So Parts II and III would read the same for 0.64.0. Only implementation files differ (`edit.ts`, `shell.ts`, `config.ts`, `sessionSummaryService.ts`); their line numbers below are from v0.73.0.
 
 **OS / shell:** macOS (Darwin 24.6) + zsh
 **Model(s) seen in trace:** `gemini-3.5-flash-lite` (all 14 calls)
@@ -28,7 +30,7 @@ Before my prompt reached the main loop, the CLI made a small utility call with p
 3. read all three source files and both test files in two turns (TL 15–21);
 4. thought for 9.4 s (call #6, 4,179 thought tokens, TL 23);
 5. made three `replace` edits: `cart.py` (TL 27), `pricing.py` (TL 30) and `tests/test_cart.py` (TL 33);
-6. re-ran the suite (17 passed, TL 36), checked `git status` and `git diff` (TL 39–42), and closed with a topic update and a text summary (TL 45–47).
+6. re-ran the suite (TL 36; its output, in the functionResponse, reads `17 passed`), checked `git status` and `git diff` (TL 39–42), and closed with a topic update and a text summary (TL 45–47).
 
 No tool call failed. The whole run took 43 seconds, 04:48:16 to 04:48:59 UTC.
 
@@ -37,7 +39,7 @@ No tool call failed. The whole run took 43 seconds, 04:48:16 to 04:48:59 UTC.
 | User prompts | 1 |
 | Model calls | 14 (0 errors). Call #1 is the session-summary utility call; #2–#14 are the agent loop |
 | Tool calls (failed) | 17 (0): `read_file` 6, `update_topic` 4, `run_shell_command` 4, `replace` 3 |
-| Final `pytest` result | `17 passed in 0.06s` (TL 36; I re-ran it locally with the same result) |
+| Final `pytest` result | `17 passed in 0.06s`. TL 36 records only the call; the result is in that call's functionResponse in the next request's history: `collected 17 items … 17 passed in 0.06s`. I also re-ran it locally: `17 passed in 0.03s`. |
 | Did you step in? When / what? | Twice, only through approval dialogs, and no instructions. (1) I approved the first `python -m pytest` (TL 11). (2) At the first `replace` I chose "allow all edits this session"; the telemetry shows `approval_mode_switch {from_mode: default, to_mode: autoEdit}` at 04:48:44. After the final summary I typed `/quit` (04:49:10). |
 
 ---
@@ -121,10 +123,10 @@ Today's date is Wednesday, December 9, 2026 …
 
 My actual prompt ("Read TASK.md…") is a *second* text part in that same user turn.
 
-[OBSERVED, source v0.64.0]:
-- [`utils/environmentContext.ts` L50–77](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/utils/environmentContext.ts#L50-L77) builds the `<session_context>` string. The comment there describes three tiers: "Tier 1 (global): system instruction only / Tier 2 (extension + project): first user message (here) / Tier 3 (subdirectory): tool output (JIT)".
-- [`config/config.ts` L2614–2634](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/config/config.ts#L2614-L2634) (`getSessionMemory`) wraps project memory in `<project_context>` inside `<loaded_context>`.
-- [`utils/memoryDiscovery.ts` L306](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/utils/memoryDiscovery.ts#L306) adds the `--- Context from: <path> ---` header.
+[OBSERVED, source v0.73.0]:
+- [`utils/environmentContext.ts` L50–77](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/utils/environmentContext.ts#L50-L77) builds the `<session_context>` string. The comment there describes three tiers: "Tier 1 (global): system instruction only / Tier 2 (extension + project): first user message (here) / Tier 3 (subdirectory): tool output (JIT)".
+- [`config/config.ts` L2632–2651](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/config/config.ts#L2632-L2651) (`getSessionMemory`) wraps project memory in `<project_context>` inside `<loaded_context>`.
+- [`utils/memoryDiscovery.ts` L306](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/utils/memoryDiscovery.ts#L306) adds the `--- Context from: <path> ---` header.
 
 The system prompt itself only refers to the file indirectly: "The current contents of all loaded `GEMINI.md` files … are already in your context — do not re-read them" (L201).
 
@@ -149,9 +151,9 @@ Memory has no dedicated tool. The prompt says "There is no `save_memory` tool" (
 
 ### Tool A: `replace`
 - **Source file:**
-  - name and params: [`base-declarations.ts` L64–69](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/base-declarations.ts#L64-L69)
-  - declaration the model saw: [`model-family-sets/gemini-3.ts` L356](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/model-family-sets/gemini-3.ts#L356)
-  - behavior: [`tools/edit.ts`](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/edit.ts)
+  - name and params: [`base-declarations.ts` L64–69](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/base-declarations.ts#L64-L69)
+  - declaration the model saw: [`model-family-sets/gemini-3.ts` L356](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/model-family-sets/gemini-3.ts#L356)
+  - behavior: [`tools/edit.ts`](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/edit.ts)
 - **Schema:**
   ```
   replace(file_path: string, instruction: string, old_string: string,
@@ -159,11 +161,11 @@ Memory has no dedicated tool. The prompt says "There is no `save_memory` tool" (
   required: file_path, instruction, old_string, new_string
   ```
 - **Why each parameter:**
-  - `file_path`: which file. Relative paths are resolved and checked to be inside the workspace (`validateToolParamValues`, edit.ts L1176).
+  - `file_path`: which file. Relative paths are resolved and checked to be inside the workspace (`validateToolParamValues`, edit.ts L1191).
   - `old_string`: the anchor. Being *exact literal text* means the edit is located by content, not by line numbers that go stale after earlier edits.
   - `new_string`: the replacement, also literal. The description forbids "omission placeholders like '(rest of methods ...)'".
-  - `instruction`: a natural-language statement of intent. It is **not** used to apply the edit. It is used when the edit *fails*: `attemptSelfCorrection` (edit.ts ~L547) passes it to `FixLLMEditWithInstruction`, a second LLM call that repairs a non-matching `old_string`. It also documents the change for the user. In my trace the instructions were real sentences, e.g. "Fix add_item to increment quantity if the item is…" (TL 27).
-  - `allow_multiple`: an explicit opt-in to replace every match. Without it, more than one match is an error (edit.ts L372–375: "Expected 1 occurrence but found N…").
+  - `instruction`: a natural-language statement of intent. It is **not** used to apply the edit. It is used when the edit *fails*: `attemptSelfCorrection` (edit.ts L554) passes it to `FixLLMEditWithInstruction`, a second LLM call that repairs a non-matching `old_string`. It also documents the change for the user. In my trace the instructions were real sentences, e.g. "Fix add_item to increment quantity if the item is…" (TL 27).
+  - `allow_multiple`: an explicit opt-in to replace every match. Without it, more than one match is an error (edit.ts L376–378: "Expected 1 occurrence but found N…").
 - **Description line that corrects a model mistake:**
   > "If this string is not the exact literal text (i.e. you escaped it) or does not match exactly, the tool will fail."
 
@@ -172,13 +174,13 @@ Memory has no dedicated tool. The prompt says "There is no `save_memory` tool" (
   - create files (that is `write_file`);
   - take line numbers or a diff/patch format;
   - silently pick one of several matches;
-  - accept an empty `old_string` (it fails fast: "Edit failed: 'old_string' cannot be empty.", edit.ts ~L554).
+  - accept an empty `old_string` (it fails fast: "Edit failed: 'old_string' cannot be empty.", edit.ts L562).
 
 ### Tool B: `run_shell_command`
 - **Source file:**
-  - name and params: [`base-declarations.ts` L56–58](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/base-declarations.ts#L56-L58)
-  - declaration: [`dynamic-declaration-helpers.ts`](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/dynamic-declaration-helpers.ts) (`getShellToolDescription`, `getShellDeclaration`), wired in at [`default-legacy.ts` L338](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/model-family-sets/default-legacy.ts#L338)
-  - behavior: [`tools/shell.ts`](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/shell.ts)
+  - name and params: [`base-declarations.ts` L56–58](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/base-declarations.ts#L56-L58)
+  - declaration: [`dynamic-declaration-helpers.ts`](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/dynamic-declaration-helpers.ts) (`getShellToolDescription`, `getShellDeclaration`), wired in at [`default-legacy.ts` L338](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/model-family-sets/default-legacy.ts#L338)
+  - behavior: [`tools/shell.ts`](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/shell.ts)
 - **Schema:**
   ```
   run_shell_command(command: string, description?: string, dir_path?: string,
@@ -189,7 +191,7 @@ Memory has no dedicated tool. The prompt says "There is no `save_memory` tool" (
 - **Why each parameter:**
   - `command`: the exact string handed to `bash -c`.
   - `description`: one sentence shown to the user in the confirmation dialog. This is how the prompt's "Explain Critical Commands" rule is satisfied without chat text; every call in my trace had one, e.g. "Run pytest to validate all tests pass." (TL 36).
-  - `dir_path`: optional working directory, validated against the workspace (`validatePathAccess`, shell.ts L1220–1234).
+  - `dir_path`: optional working directory, validated against the workspace (`validatePathAccess`, shell.ts L1486–1500).
   - `is_background` / `delay_ms`: for servers and watchers; the tool waits briefly and then returns instead of blocking the agent loop forever.
 - **Description line that corrects a model mistake:**
   > "To run a command in the background, set the `is_background` parameter to true. Do NOT use `&` to background commands."
@@ -197,19 +199,19 @@ Memory has no dedicated tool. The prompt says "There is no `save_memory` tool" (
   **Mistake:** Models naturally write `npm run dev &`. The process then escapes the tool's process-group tracking, so it can't be listed (`list_background_processes`) or killed, and its output is lost. A second example: "Always disable terminal pagination … (e.g., use `git --no-pager` …)". A pager would hang a non-interactive command forever.
 - **Deliberately does not:**
   - keep shell state between calls (each call is a fresh `bash -c`);
-  - allow interactive input;
+  - let the model type into a running command. The schema has no stdin or input parameter, and none of the 16 tools writes to a process; `read_background_output` only reads. Interactive commands (ssh, vim) are not banned, though: the prompt tells the model it may run one and should tell the *user* they "can press `tab` to focus into the shell to provide input" (`prompts/system.md` L200). Input to a running command comes from the user, never from the model;
   - return unbounded output in a structured form (it returns `Output:` plus an `Exit Code:` *only if non-zero*, to save tokens);
   - approve itself (approval happens outside the model, in the CLI's policy and confirmation layer).
 
 ### Why old/new string edits?
-1. **Robust to drift.** A line-number or patch edit breaks as soon as an earlier edit shifts lines, and the model's line counting is unreliable anyway. A literal anchor stays valid wherever the text moves. In my session, three edits across three files all matched with the first, cheapest strategy, never falling back to `flexible`, `regex` or `fuzzy` matching or to the LLM fixer [OBSERVED: four `gemini_cli.edit_strategy {strategy: "exact"}` events at 04:48:42/44/47/52; INFERRED: the extra one at 04:48:42 is the match computed for the first edit's confirmation preview; `calculateReplacement`, edit.ts L303–338, tries exact → flexible → regex in order].
+1. **Robust to drift.** A line-number or patch edit breaks as soon as an earlier edit shifts lines, and the model's line counting is unreliable anyway. A literal anchor stays valid wherever the text moves. In my session, three edits across three files all matched with the first, cheapest strategy, never falling back to `flexible`, `regex` or `fuzzy` matching or to the LLM fixer [OBSERVED: four `gemini_cli.edit_strategy {strategy: "exact"}` events at 04:48:42/44/47/52; INFERRED: the extra one at 04:48:42 is the match computed for the first edit's confirmation preview; `calculateReplacement`, edit.ts L306–341, tries exact → flexible → regex in order].
 2. **Cheap and reviewable.** The model emits only the changed region, not the whole file (that would be `write_file`, which is far more expensive for large files). The user can review a small before/after diff in the confirmation dialog. The tool description says this outright: "minimizes token usage, simplifies code reviews, and avoids accidental deletions."
-3. **Safe failure mode.** If the anchor isn't unique or isn't found, the tool *refuses* rather than guessing (edit.ts L366–375), and then tries a fixer LLM driven by `instruction`.
+3. **Safe failure mode.** If the anchor isn't unique or isn't found, the tool *refuses* rather than guessing (edit.ts L369–378), and then tries a fixer LLM driven by `instruction`.
 
 **Trace moment:** call #7's edit to `cart.py` replaced just `self.items[sku] = quantity` → `self.items[sku] = self.items.get(sku, 0) + quantity`, plus enough surrounding lines to be unique. The tool replied "Successfully modified file: … (1 replacements)" [OBSERVED: TL 27 and its functionResponse].
 
 ### Per-model tool descriptions
-**Tool compared:** `replace`, [`gemini-3.ts` L356](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/model-family-sets/gemini-3.ts#L356) vs [`default-legacy.ts` L349](https://github.com/google-gemini/gemini-cli/blob/v0.64.0/packages/core/src/tools/definitions/model-family-sets/default-legacy.ts#L349). My session got the gemini-3 version [OBSERVED: the schema in the logged request matches gemini-3.ts word for word].
+**Tool compared:** `replace`, [`gemini-3.ts` L356](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/model-family-sets/gemini-3.ts#L356) vs [`default-legacy.ts` L349](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/tools/definitions/model-family-sets/default-legacy.ts#L349). My session got the gemini-3 version [OBSERVED: the schema in the logged request matches gemini-3.ts word for word].
 
 | | `default-legacy` (older models) | `gemini-3` (my session) |
 |---|---|---|
@@ -219,7 +221,7 @@ Memory has no dedicated tool. The prompt says "There is no `save_memory` tool" (
 | `instruction` param | WHY / WHERE / WHAT / outcome template, with GOOD and BAD examples | one sentence |
 | Escaping | "preferably unescaped" plus "NEVER escape" | "unescaped", stated once |
 
-**Why:** [INFERRED] Older models needed explicit rules and examples to avoid known failure modes: too little context, escaped strings, vague instructions, editing without reading. Gemini 3-family models follow shorter instructions reliably, and a shorter tool description saves tokens on *every* request, since all 16 declarations are resent each turn. `modelFamilyService.ts` / `resolver.ts` pick the set per model ID, which is why `getSchema(modelId)` takes the model as an argument (shell.ts L1252). [OBSERVED in my trace] The short version was enough: the model read every file before editing it (TL 15–18 before TL 27–33) and never needed a retry.
+**Why:** [INFERRED] Older models needed explicit rules and examples to avoid known failure modes: too little context, escaped strings, vague instructions, editing without reading. Gemini 3-family models follow shorter instructions reliably, and a shorter tool description saves tokens on *every* request, since all 16 declarations are resent each turn. `modelFamilyService.ts` / `resolver.ts` pick the set per model ID, which is why `getSchema(modelId)` takes the model as an argument (shell.ts L1518). [OBSERVED in my trace] The short version was enough: the model read every file before editing it (TL 15–18 before TL 27–33) and never needed a retry.
 
 ---
 
@@ -317,7 +319,11 @@ There were no tool failures (0 failed of 17), no `replace` retries (every edit u
 
 **Was it good?** Mostly yes: reproduce → read → diagnose → minimal fix → full re-run is textbook. Two weaknesses:
 - [INFERRED] It fixed the bugs and added the feature in the same burst, then ran tests once at the end. If the suite had failed at TL 36, it could not have told whether the bug fix or the shipping change broke it. Running pytest after the step-1 fix (TASK.md's own order) would have isolated the steps.
-- [OBSERVED] It never tested the *exact* free-shipping boundary. The new "at_or_above" test uses a 6000-cent subtotal, not 5000, so an off-by-one (`>` instead of `>=`) would pass the suite. A cart of `TEE` + 2×`CAP` (= 5000) would have caught it.
+- [OBSERVED] It never tested the *exact* free-shipping boundary. The new "at_or_above" test uses a 6000-cent subtotal, not 5000, so an off-by-one (`>` instead of `>=`) would pass the suite. A cart of `TEE` + 2×`CAP` (= 5000) would have caught it. CodeRabbit's review of this PR flagged the same gap and proposed two discount-aware cases:
+  - 3×`TEE` with `TENOFF`: the discounted subtotal is exactly 5000, so shipping is free, total 5400.
+  - 2×`TEE` + `CAP` with `TENOFF`: 5500 drops to 4500, so shipping is charged, total 5459.
+
+  The second case would also catch a check against the *pre*-discount subtotal. I checked both totals by hand and left `work/run/tests/` as the agent wrote it, since that file is the session's output.
 
 ### 5. The tests
 [OBSERVED] The agent edited the existing file `tests/test_cart.py`: it changed 3 expected values and appended 3 tests. It did **not** touch `tests/test_pricing.py`. Diff hunk from commit `49fe89b`:
@@ -352,7 +358,7 @@ I checked the arithmetic: 2160+599 = 2759, 2333+599 = 2932, 3240+599 = 3839.
 
 ### 6. Models
 - [OBSERVED] Every one of the 14 calls used `gemini-3.5-flash-lite`. `gemini_cli.model_routing` reports `decision_source: "agent-router/override"` with reasoning "Routing bypassed by forced model directive. Using: gemini-3.5-flash-lite". Because I launched with `-m gemini-3.5-flash-lite`, the CLI's classifier router (`routing/strategies/classifierStrategy.ts` etc.) was skipped: no per-turn choice between a "flash" and a "pro" model happened.
-- [OBSERVED] Call #1, the utility summarizer (`sessionSummaryService.ts` L127, `promptId: 'session-summary-generation'`, `modelConfigKey: 'summarizer-default'`), also resolved to the same model.
+- [OBSERVED] Call #1, the utility summarizer (`sessionSummaryService.ts` L130, `promptId: 'session-summary-generation'`, `modelConfigKey: 'summarizer-default'`), also resolved to the same model.
 - [OBSERVED] **Thinking** is where the model varies its effort: thought tokens ranged from 18 (simple reads, call #5) to 4,179 (call #6, root-causing both bugs and designing shipping). Latency followed: call #6 took 9.4 s, while most calls took 0.8–2 s.
 - [INFERRED] For a task this small, a lite model with a strong system prompt was enough: zero failed tool calls and a correct result in 43 s. The quality limits I saw were judgment, not capability:
   - no boundary test;
@@ -361,3 +367,11 @@ I checked the arithmetic: 2160+599 = 2759, 2333+599 = 2932, 3240+599 = 3839.
   - ignoring my "write out your plan".
 
   A larger model might catch these, at higher cost per token on a 256k-token session.
+
+**Why the default setup splits routing from the work model** [INFERRED from source, v0.73.0]:
+- Without `-m`, a `ClassifierStrategy` runs *before every user request*. A small model reads the request plus only the last 4 history turns, with tool calls and tool results filtered out ([`routing/strategies/classifierStrategy.ts` L28, L165–166](https://github.com/google-gemini/gemini-cli/blob/v0.73.0/packages/core/src/routing/strategies/classifierStrategy.ts#L28)). It answers with one label, `flash` (SIMPLE) or `pro` (COMPLEX), using a rubric: "Est. 1-3 tool calls" counts as SIMPLE, while "Deep Debugging & Root Cause Analysis" counts as COMPLEX. In the default config the cheap model (`gemini-3.5-flash-lite`) does this routing and `gemini-3.8-flash` does the work (`config/models.ts` L70, L79).
+- **Why split it:** the routing question is tiny and the same every time ("how hard is this?"), so it doesn't need a strong model. It costs one short call with a small input instead of the full ~11k+ history, and its latency is added to every request, so it has to be cheap and fast. The expensive model is then spent only on turns that need it. Since the router never sees tool output, it can't get stuck in the work model's long context either.
+- **What a bigger model for the whole session would change:**
+  - *Speed:* slower. Each of the 13 loop calls would have higher time-to-first-token, and longer thinking on turns like call #6 (already 9.4 s on lite). The session took 43 s, almost all of it model time, so I'd expect it to take a few times longer.
+  - *Cost:* the 256k input tokens would be billed at a higher per-token price. Caching helps equally on any model, so the 77% cache share wouldn't change much, but every uncached token and every output and thought token costs more.
+  - *Quality:* for this task the lite model was already correct (17/17, zero failed calls), so the gain would be at the margins. I'd expect a bigger model more likely to add the exact $50.00 boundary test, name the `599`/`5000` constants, and follow my "write out your plan" instruction instead of only the topic titles. On a harder or vaguer task, a bigger model's better root-causing would matter much more than here.
